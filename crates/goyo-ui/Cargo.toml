@@ -1,0 +1,16 @@
+[package]
+name = "goyo-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "goyo"
+path = "src/main.rs"
+
+[dependencies]
+
+# `gpui` provides the UI types; `gpui_platform` connects them to the OS
+# (features are set once in the workspace Cargo.toml). Upgrade both together.
+gpui.workspace = true
+gpui_platform.workspace = true

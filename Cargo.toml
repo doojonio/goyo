@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/goyo-core", "crates/goyo-ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+ulid = "3.0.0"

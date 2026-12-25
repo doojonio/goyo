@@ -1,0 +1,9 @@
+[package]
+name = "goyo-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Time-sortable unique part of every entity ID (the `01j8x9...` portion).
+ulid.workspace = true

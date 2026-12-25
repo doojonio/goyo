@@ -1,0 +1,5 @@
+/target/
+
+# Local derived SQLite index (rebuildable from data/, never synced)
+index.sqlite
+index.sqlite-*
