@@ -13,6 +13,9 @@ use std::fmt;
 pub enum StorageError {
     NotFound(String),
     InvalidPath(String),
+    /// An appended log line contained a line break, which would split one
+    /// record into two. Carries the target path.
+    InvalidLine(String),
     Io(String),
 }
 
@@ -21,6 +24,9 @@ impl fmt::Display for StorageError {
         match self {
             Self::NotFound(path) => write!(f, "not found: {path}"),
             Self::InvalidPath(path) => write!(f, "invalid path: {path}"),
+            Self::InvalidLine(path) => {
+                write!(f, "invalid line for {path}: must not contain a line break")
+            }
             Self::Io(message) => write!(f, "I/O error: {message}"),
         }
     }
@@ -55,5 +61,14 @@ mod tests {
     fn errors_display_readably() {
         let err = StorageError::NotFound("tasks/x.md".into());
         assert_eq!(err.to_string(), "not found: tasks/x.md");
+    }
+
+    #[test]
+    fn invalid_line_error_names_the_path() {
+        let err = StorageError::InvalidLine("money/2026-12.jsonl".into());
+        assert_eq!(
+            err.to_string(),
+            "invalid line for money/2026-12.jsonl: must not contain a line break"
+        );
     }
 }

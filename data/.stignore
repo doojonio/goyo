@@ -1,0 +1,7 @@
+// Goyo: in-flight atomic-write temp files
+.goyo-tmp-*
+
+// Goyo: local derived index and lock files (rebuildable, never synced)
+index.sqlite
+index.sqlite-*
+*.lock

@@ -1,0 +1,12 @@
+[package]
+name = "goyo-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+goyo-core.workspace = true
+
+[dev-dependencies]
+# Throwaway directories for FsBackend tests; deleted automatically when dropped.
+tempfile.workspace = true

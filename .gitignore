@@ -3,3 +3,6 @@
 # Local derived SQLite index (rebuildable from data/, never synced)
 index.sqlite
 index.sqlite-*
+
+# In-flight atomic-write temp files from goyo-storage
+.goyo-tmp-*
