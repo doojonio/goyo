@@ -63,6 +63,31 @@ All entities use a typed prefix + time-sortable unique ID (ULID/UUIDv7). `goyo-c
 | Habit / Challenge | `goyo-habits` | `hab_01j8x9t1u3v5w7x9y1z3a5b7c9` |
 | Transaction | `goyo-money` | `txn_01j8x9z7a9b1c3d5e7f9g1h3j5` |
 
+## File Format
+
+Tasks, projects and notes are Markdown files with **TOML front matter** between `+++` lines. The front matter holds the structured fields; the body is free-form text (a task's notes).
+
+```markdown
++++
+id = "tsk_01j8x9k2m4n6p8q0r2s4t6v8w0"
+title = "Buy oat milk"
+status = "next"
+project = "prj_01j8x9n5p7q9r1s3t5u7v9w1x3"
+due = 2026-12-31
+created_at = 2026-12-25T10:30:00Z
+updated_at = 2026-12-25T11:02:10Z
++++
+
+2 litres, the barista kind.
+See [[nte_01j8x9q8r0s2t4u6v8w0x2y4z6]]
+```
+
+- Optional keys (`project`, `due`, `completed_at`, `archived_at`, `archive_reason`) are omitted when unset.
+- `due` is a date without a time (`YYYY-MM-DD`); timestamps are UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+- Keys are always written in the same order so Syncthing diffs stay small.
+- Unknown keys are rejected, so an older app never silently drops fields written by a newer one.
+- Habit definitions are JSON; habit logs and money ledgers are append-only JSONL.
+
 ## Archiving & Lifecycle
 
 - Archiving is driven by explicit metadata (`status`, `archived_at`, `archive_reason`) rather than destructive deletion.

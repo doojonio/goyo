@@ -10,7 +10,10 @@
 //! | `complete`                 | any open status         | `Done` (sets `completed_at`) |
 //! | `archive(reason)`          | every status but `Archived` | `Archived` (sets `archived_at`, `archive_reason`) |
 //! | `reopen(open status)`      | `Done`, `Archived`      | that open status             |
-//! | `rename` / `set_notes` / `set_project` | every status but `Archived` | unchanged status |
+//! | `rename` / `set_notes` / `set_project` / `set_due` | every status but `Archived` | unchanged status |
+//!
+//! The due date (`due`) is plain data: completing, archiving and reopening
+//! never change it.
 //!
 //! `Archived` is frozen: the only way out is an explicit `reopen`. Reopening
 //! clears `completed_at`, `archived_at` and `archive_reason`, because the task
@@ -18,7 +21,8 @@
 
 use std::str::FromStr;
 
-use crate::error::TaskError;
+use crate::date::Date;
+use crate::error::{TaskError, TaskFileError};
 use crate::id::{ProjectId, TaskId};
 use crate::time::Timestamp;
 use crate::validate::{clean_archive_reason, clean_title};
@@ -83,6 +87,7 @@ pub struct Task {
     title: String,
     status: TaskStatus,
     project_id: Option<ProjectId>,
+    due: Option<Date>,
     notes: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -91,7 +96,67 @@ pub struct Task {
     archive_reason: Option<String>,
 }
 
+/// Raw field values read from storage, before any rule has been checked.
+/// Only [`Task::from_parts`] turns this into a [`Task`].
+pub(crate) struct TaskParts {
+    pub id: TaskId,
+    pub title: String,
+    pub status: TaskStatus,
+    pub project_id: Option<ProjectId>,
+    pub due: Option<Date>,
+    pub notes: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub completed_at: Option<Timestamp>,
+    pub archived_at: Option<Timestamp>,
+    pub archive_reason: Option<String>,
+}
+
 impl Task {
+    /// Rebuild a task from stored fields, enforcing the same lifecycle rules
+    /// the transition methods keep, so a corrupt or hand-edited file can never
+    /// produce a task that could not exist through the normal API.
+    pub(crate) fn from_parts(parts: TaskParts) -> Result<Self, TaskFileError> {
+        let TaskParts {
+            id,
+            title,
+            status,
+            project_id,
+            due,
+            notes,
+            created_at,
+            updated_at,
+            completed_at,
+            archived_at,
+            archive_reason,
+        } = parts;
+
+        check_lifecycle(status, completed_at, archived_at, archive_reason.as_deref())?;
+        if updated_at < created_at {
+            return Err(TaskFileError::Inconsistent(
+                "updated_at is earlier than created_at",
+            ));
+        }
+        let archive_reason = archive_reason
+            .as_deref()
+            .map(clean_archive_reason)
+            .transpose()?;
+
+        Ok(Self {
+            id,
+            title: clean_title(&title)?,
+            status,
+            project_id,
+            due,
+            notes,
+            created_at,
+            updated_at,
+            completed_at,
+            archived_at,
+            archive_reason,
+        })
+    }
+
     /// A new task always starts in the inbox. The caller supplies the ID and
     /// the time; this function never reads the clock.
     pub fn new(id: TaskId, title: &str, now: Timestamp) -> Result<Self, TaskError> {
@@ -100,6 +165,7 @@ impl Task {
             title: clean_title(title)?,
             status: TaskStatus::Inbox,
             project_id: None,
+            due: None,
             notes: String::new(),
             created_at: now,
             updated_at: now,
@@ -123,6 +189,10 @@ impl Task {
 
     pub fn project_id(&self) -> Option<&ProjectId> {
         self.project_id.as_ref()
+    }
+
+    pub fn due(&self) -> Option<Date> {
+        self.due
     }
 
     pub fn notes(&self) -> &str {
@@ -240,6 +310,14 @@ impl Task {
         Ok(())
     }
 
+    /// Set or clear (`None`) the due date.
+    pub fn set_due(&mut self, due: Option<Date>, now: Timestamp) -> Result<(), TaskError> {
+        self.ensure_editable("change due date of")?;
+        self.due = due;
+        self.touch(now);
+        Ok(())
+    }
+
     // --- helpers ------------------------------------------------------------
 
     fn touch(&mut self, now: Timestamp) {
@@ -259,6 +337,35 @@ impl Task {
             status: self.status.as_str(),
             action,
         }
+    }
+}
+
+/// Which of `completed_at` / `archived_at` / `archive_reason` each status allows.
+fn check_lifecycle(
+    status: TaskStatus,
+    completed_at: Option<Timestamp>,
+    archived_at: Option<Timestamp>,
+    archive_reason: Option<&str>,
+) -> Result<(), TaskFileError> {
+    let problem = match status {
+        _ if status.is_open()
+            && (completed_at.is_some() || archived_at.is_some() || archive_reason.is_some()) =>
+        {
+            Some("open task must not have completed_at, archived_at or archive_reason")
+        }
+        TaskStatus::Done if completed_at.is_none() => Some("done task needs completed_at"),
+        TaskStatus::Done if archived_at.is_some() || archive_reason.is_some() => {
+            Some("done task must not have archived_at or archive_reason")
+        }
+        TaskStatus::Archived if archived_at.is_none() => Some("archived task needs archived_at"),
+        TaskStatus::Archived if archive_reason.is_none() => {
+            Some("archived task needs archive_reason")
+        }
+        _ => None,
+    };
+    match problem {
+        Some(problem) => Err(TaskFileError::Inconsistent(problem)),
+        None => Ok(()),
     }
 }
 
@@ -470,6 +577,50 @@ mod tests {
         }
     }
 
+    fn due(text: &str) -> Option<Date> {
+        Some(text.parse().unwrap())
+    }
+
+    #[test]
+    fn new_task_has_no_due_date() {
+        assert_eq!(new_task().due(), None);
+    }
+
+    #[test]
+    fn due_date_can_be_set_and_cleared() {
+        for from in [TaskStatus::Inbox, TaskStatus::Next, TaskStatus::Done] {
+            let mut task = task_in(from);
+            task.set_due(due("2026-12-31"), ts(300)).unwrap();
+            assert_eq!(task.due(), due("2026-12-31"));
+            assert_eq!(task.updated_at(), ts(300));
+            task.set_due(None, ts(310)).unwrap();
+            assert_eq!(task.due(), None);
+            assert_eq!(task.updated_at(), ts(310));
+        }
+    }
+
+    #[test]
+    fn archived_tasks_cannot_change_due_date() {
+        let mut task = new_task();
+        task.set_due(due("2026-12-31"), ts(150)).unwrap();
+        task.archive("cancelled", ts(200)).unwrap();
+        assert!(task.set_due(None, ts(300)).is_err());
+        assert_eq!(task.due(), due("2026-12-31"));
+        assert_eq!(task.updated_at(), ts(200));
+    }
+
+    #[test]
+    fn due_date_survives_complete_archive_and_reopen() {
+        let mut task = new_task();
+        task.set_due(due("2026-12-31"), ts(150)).unwrap();
+        task.complete(ts(200)).unwrap();
+        assert_eq!(task.due(), due("2026-12-31"));
+        task.archive("cleanup", ts(250)).unwrap();
+        assert_eq!(task.due(), due("2026-12-31"));
+        task.reopen(TaskStatus::Next, ts(300)).unwrap();
+        assert_eq!(task.due(), due("2026-12-31"));
+    }
+
     #[test]
     fn failed_rename_leaves_task_unchanged() {
         let mut task = new_task();
@@ -484,6 +635,7 @@ mod tests {
         assert!(task.rename("New", ts(300)).is_err());
         assert!(task.set_notes("x", ts(300)).is_err());
         assert!(task.set_project(None, ts(300)).is_err());
+        assert!(task.set_due(None, ts(300)).is_err());
         assert_eq!(task.title(), "Buy milk");
     }
 
@@ -492,5 +644,151 @@ mod tests {
         let mut task = task_in(TaskStatus::Archived);
         let err = task.complete(ts(300)).unwrap_err();
         assert_eq!(err.to_string(), "cannot complete (status is archived)");
+    }
+
+    // --- from_parts ---------------------------------------------------------
+
+    fn parts(status: TaskStatus) -> TaskParts {
+        let (completed_at, archived_at, archive_reason) = match status {
+            TaskStatus::Done => (Some(ts(200)), None, None),
+            TaskStatus::Archived => (None, Some(ts(300)), Some("obsolete".to_string())),
+            _ => (None, None, None),
+        };
+        TaskParts {
+            id: TaskId::parse(ID).unwrap(),
+            title: "Buy milk".into(),
+            status,
+            project_id: None,
+            due: None,
+            notes: String::new(),
+            created_at: ts(100),
+            updated_at: ts(300),
+            completed_at,
+            archived_at,
+            archive_reason,
+        }
+    }
+
+    fn inconsistent(parts: TaskParts) -> &'static str {
+        match Task::from_parts(parts) {
+            Err(TaskFileError::Inconsistent(problem)) => problem,
+            other => panic!("expected Inconsistent, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn from_parts_accepts_a_consistent_task_in_every_status() {
+        for status in TaskStatus::ALL {
+            let task = Task::from_parts(parts(status)).unwrap();
+            assert_eq!(task.status(), status);
+            assert_eq!(task.title(), "Buy milk");
+        }
+    }
+
+    #[test]
+    fn from_parts_keeps_every_field() {
+        let mut p = parts(TaskStatus::Archived);
+        p.project_id = Some(ProjectId::parse(PROJECT).unwrap());
+        p.due = due("2026-12-31");
+        p.notes = "2 litres".into();
+        p.completed_at = Some(ts(200));
+        let task = Task::from_parts(p).unwrap();
+        assert_eq!(task.project_id().unwrap().to_string(), PROJECT);
+        assert_eq!(task.due(), due("2026-12-31"));
+        assert_eq!(task.notes(), "2 litres");
+        assert_eq!(task.completed_at(), Some(ts(200)));
+        assert_eq!(task.archived_at(), Some(ts(300)));
+        assert_eq!(task.archive_reason(), Some("obsolete"));
+        assert_eq!(task.created_at(), ts(100));
+        assert_eq!(task.updated_at(), ts(300));
+    }
+
+    #[test]
+    fn from_parts_cleans_title_and_reason_like_the_normal_api() {
+        let mut p = parts(TaskStatus::Archived);
+        p.title = "  Buy milk ".into();
+        p.archive_reason = Some(" obsolete ".into());
+        let task = Task::from_parts(p).unwrap();
+        assert_eq!(task.title(), "Buy milk");
+        assert_eq!(task.archive_reason(), Some("obsolete"));
+    }
+
+    #[test]
+    fn from_parts_rejects_bad_titles_and_reasons() {
+        let mut p = parts(TaskStatus::Inbox);
+        p.title = " ".into();
+        assert_eq!(
+            Task::from_parts(p),
+            Err(TaskFileError::Rule(TaskError::EmptyTitle))
+        );
+
+        let mut p = parts(TaskStatus::Inbox);
+        p.title = "a\nb".into();
+        assert_eq!(
+            Task::from_parts(p),
+            Err(TaskFileError::Rule(TaskError::MultilineTitle))
+        );
+
+        let mut p = parts(TaskStatus::Archived);
+        p.archive_reason = Some("  ".into());
+        assert_eq!(
+            Task::from_parts(p),
+            Err(TaskFileError::Rule(TaskError::EmptyArchiveReason))
+        );
+    }
+
+    #[test]
+    fn from_parts_rejects_lifecycle_fields_on_open_tasks() {
+        for status in [
+            TaskStatus::Inbox,
+            TaskStatus::Next,
+            TaskStatus::Waiting,
+            TaskStatus::Someday,
+        ] {
+            let mut p = parts(status);
+            p.completed_at = Some(ts(200));
+            inconsistent(p);
+            let mut p = parts(status);
+            p.archived_at = Some(ts(200));
+            inconsistent(p);
+            let mut p = parts(status);
+            p.archive_reason = Some("why".into());
+            inconsistent(p);
+        }
+    }
+
+    #[test]
+    fn from_parts_rejects_done_without_completed_at() {
+        let mut p = parts(TaskStatus::Done);
+        p.completed_at = None;
+        assert_eq!(inconsistent(p), "done task needs completed_at");
+    }
+
+    #[test]
+    fn from_parts_rejects_archive_fields_on_done_tasks() {
+        let mut p = parts(TaskStatus::Done);
+        p.archived_at = Some(ts(300));
+        inconsistent(p);
+        let mut p = parts(TaskStatus::Done);
+        p.archive_reason = Some("why".into());
+        inconsistent(p);
+    }
+
+    #[test]
+    fn from_parts_rejects_archived_without_time_or_reason() {
+        let mut p = parts(TaskStatus::Archived);
+        p.archived_at = None;
+        assert_eq!(inconsistent(p), "archived task needs archived_at");
+        let mut p = parts(TaskStatus::Archived);
+        p.archive_reason = None;
+        assert_eq!(inconsistent(p), "archived task needs archive_reason");
+    }
+
+    #[test]
+    fn from_parts_rejects_updated_before_created() {
+        let mut p = parts(TaskStatus::Inbox);
+        p.created_at = ts(500);
+        p.updated_at = ts(499);
+        assert_eq!(inconsistent(p), "updated_at is earlier than created_at");
     }
 }

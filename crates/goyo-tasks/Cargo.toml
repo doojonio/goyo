@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 goyo-core.workspace = true
+# Task files have TOML front matter; serde maps it to/from a plain struct.
+serde.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # Only used from Slice 3 on: lets command tests run against MemoryBackend/FsBackend.

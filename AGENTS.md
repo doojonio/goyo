@@ -16,6 +16,7 @@
 - All entities use a **short typed prefix + time-sortable unique ID** (ULID or UUIDv7):
   - `tsk_` (`TaskId`), `prj_` (`ProjectId`), `nte_` (`NoteId`), `hab_` (`HabitId`), `txn_` (`TxnId`).
 - Source of truth lives in `data/` as plain-text, Syncthing-friendly files (Markdown/JSON/JSONL).
+- Task/project/note files are Markdown with **TOML front matter** between `+++` lines (not YAML). Parse into a private serde struct, then build the domain type through a validating constructor; never let a file produce a state the normal API forbids.
 - Never put an active SQLite database in the synced `data/` folder. A local derived SQLite index (`index.sqlite`) lives outside sync (ignored via `.stignore` and `.gitignore`) and must be rebuildable from `data/`.
 - Never silently delete history. Use explicit lifecycle/archive fields (`status`, `archived_at`, `archive_reason`) and keep entity IDs stable so cross-links (`[[nte_...]]`, `task_id`, `project_id`) never break.
 - Never rewrite or delete old monthly append logs (`habits/logs/YYYY-MM.jsonl`, `money/YYYY-MM.jsonl`) when archiving.

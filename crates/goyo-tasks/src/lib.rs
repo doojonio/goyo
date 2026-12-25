@@ -8,15 +8,19 @@
 //! `now: Timestamp` in. That keeps tests deterministic and means a future
 //! `goyo-ai` crate can only *propose* actions, never stamp data itself.
 
+pub mod date;
 pub mod error;
 pub mod id;
 pub mod project;
 pub mod task;
 pub mod time;
 
+mod front_matter;
+mod task_file;
 mod validate;
 
-pub use error::TaskError;
+pub use date::Date;
+pub use error::{TaskError, TaskFileError};
 pub use id::{ProjectId, TaskId};
 pub use project::{Project, ProjectStatus};
 pub use task::{Task, TaskStatus};

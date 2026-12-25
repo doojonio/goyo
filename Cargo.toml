@@ -19,4 +19,6 @@ goyo-storage = { path = "crates/goyo-storage" }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 ulid = "3.0.0"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 tempfile = "3.27.0"
