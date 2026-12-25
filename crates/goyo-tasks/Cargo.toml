@@ -1,0 +1,13 @@
+[package]
+name = "goyo-tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+goyo-core.workspace = true
+
+[dev-dependencies]
+# Only used from Slice 3 on: lets command tests run against MemoryBackend/FsBackend.
+# The domain code itself stays backend-agnostic and only sees `StorageBackend`.
+goyo-storage.workspace = true

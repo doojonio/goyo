@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/goyo-core", "crates/goyo-storage", "crates/goyo-ui"]
+members = [
+    "crates/goyo-core",
+    "crates/goyo-storage",
+    "crates/goyo-tasks",
+    "crates/goyo-ui",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +14,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 goyo-core = { path = "crates/goyo-core" }
+goyo-storage = { path = "crates/goyo-storage" }
 
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }

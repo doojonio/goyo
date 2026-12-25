@@ -1699,6 +1699,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "goyo-tasks"
+version = "0.1.0"
+dependencies = [
+ "goyo-core",
+ "goyo-storage",
+]
+
+[[package]]
 name = "goyo-ui"
 version = "0.1.0"
 dependencies = [
